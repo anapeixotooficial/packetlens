@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PacketLens — Simulador Visual de Roteamento e QoS</title>
+  <meta
+    name="description"
+    content="Simulador interativo 100% client-side para visualizar roteamento Dijkstra com failover e enfileiramento FIFO vs. LLQ + CBWFQ (QoS)."
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <a class="skip-link" href="#conteudo-principal">Pular para o conteúdo principal</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <h1>PacketLens <span class="badge">v0.1.0</span></h1>
+        <p class="subtitle">
+          Simulador Visual e Interativo de Roteamento (Dijkstra/Failover) e QoS (FIFO vs. LLQ + CBWFQ)
+        </p>
+      </div>
+      <div class="header-meta" aria-label="Status do simulador">
+        <span class="pill pill-info">100% Client-Side</span>
+        <span class="pill pill-ok" id="route-status-pill">Rota Primária Ativa</span>
+      </div>
+    </div>
+  </header>
+
+  <main id="conteudo-principal" class="container layout-grid">
+    <!-- Região de anúncios acessíveis (WCAG 2.1 AA) -->
+    <div id="aria-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Painel de Controles -->
+    <aside class="panel controls-panel" aria-labelledby="titulo-controles">
+      <h2 id="titulo-controles">Parâmetros da Rede</h2>
+
+      <fieldset class="policy-fieldset">
+        <legend>Política de Fila (Scheduling)</legend>
+        <div class="policy-toggle">
+          <label class="policy-option">
+            <input type="radio" name="policy" value="fifo" id="policy-fifo" checked />
+            <span>FIFO (Sem QoS)</span>
+          </label>
+          <label class="policy-option">
+            <input type="radio" name="policy" value="llq_cbwfq" id="policy-qos" />
+            <span>LLQ + CBWFQ (Com QoS)</span>
+          </label>
+        </div>
+      </fieldset>
+
+      <div class="control-group">
+        <div class="control-header">
+          <label for="slider-bandwidth">Largura de Banda do Link</label>
+          <output id="out-bandwidth" for="slider-bandwidth">20 Mbps</output>
+        </div>
+        <input type="range" id="slider-bandwidth" min="10" max="200" step="5" value="20" />
+      </div>
+
+      <div class="control-group">
+        <div class="control-header">
+          <label for="slider-congestion">Carga / Congestionamento</label>
+          <output id="out-congestion" for="slider-congestion">135%</output>
+        </div>
+        <input type="range" id="slider-congestion" min="40" max="170" step="5" value="135" />
+      </div>
+
+      <div class="control-group">
+        <div class="control-header">
+          <label for="slider-buffer">Tamanho do Buffer</label>
+          <output id="out-buffer" for="slider-buffer">60 pacotes</output>
+        </div>
+        <input type="range" id="slider-buffer" min="20" max="150" step="5" value="60" />
+      </div>
+
+      <div class="actions-stack">
+        <button type="button" id="btn-failover" class="btn btn-danger" aria-pressed="false">
+          Simular Queda de Link (L3: R2 ↔ R4)
+        </button>
+        <button type="button" id="btn-reset" class="btn btn-secondary">
+          Restaurar Cenário Padrão
+        </button>
+      </div>
+
+      <section class="route-box" aria-labelledby="titulo-rota">
+        <h3 id="titulo-rota">Rota Ativa (Dijkstra)</h3>
+        <p class="route-path" id="route-path-text">R1 → R2 → R4 → R6</p>
+        <dl class="route-meta">
+          <div>
+            <dt>Saltos</dt>
+            <dd id="route-hops">3</dd>
+          </div>
+          <div>
+            <dt>Custo OSPF</dt>
+            <dd id="route-cost">30</dd>
+          </div>
+          <div>
+            <dt>RTT Base</dt>
+            <dd id="route-latency">12 ms</dd>
+          </div>
+        </dl>
+      </section>
+
+      <section class="legend-box" aria-label="Legenda das classes de tráfego">
+        <h3>Classes de Tráfego</h3>
+        <ul class="legend-list">
+          <li><span class="dot dot-pdv"></span> <strong>PDV / Voz</strong> — Crítico (LLQ Estrita)</li>
+          <li><span class="dot dot-cam"></span> <strong>Câmeras IP</strong> — Streaming (CBWFQ 65%)</li>
+          <li><span class="dot dot-bulk"></span> <strong>Backups / Bulk</strong> — Best-Effort (CBWFQ 35%)</li>
+          <li><span class="dot dot-drop"></span> <strong>Descarte</strong> — Tail-drop por congestão</li>
+        </ul>
+      </section>
+    </aside>
+
+    <!-- Área de Visualização e Métricas -->
+    <section class="visual-column" aria-label="Visualização da topologia e métricas">
+      <div class="panel canvas-panel">
+        <div class="panel-header">
+          <h2>Topologia Animada e Fluxo de Pacotes</h2>
+          <span class="meta-hint" id="util-badge">Utilização do Link: 100%</span>
+        </div>
+        <canvas
+          id="topology-canvas"
+          width="860"
+          height="330"
+          role="img"
+          aria-label="Animação em tempo real da topologia de rede com 6 roteadores, rota ativa Dijkstra e pacotes trafegando ou sendo descartados"
+        ></canvas>
+      </div>
+
+      <!-- Cards de Métricas por Classe -->
+      <div class="metrics-grid" aria-label="Métricas em tempo real por classe de tráfego">
+        <article class="metric-card card-pdv">
+          <div class="card-top">
+            <h3>PDV / Voz (Crítico)</h3>
+            <span class="tag tag-pdv">Prioridade Alta</span>
+          </div>
+          <div class="metric-row">
+            <div><span class="m-label">RTT Médio</span><strong id="m-pdv-rtt">-- ms</strong></div>
+            <div><span class="m-label">Jitter</span><strong id="m-pdv-jitter">-- ms</strong></div>
+            <div><span class="m-label">Perda</span><strong id="m-pdv-loss">--%</strong></div>
+          </div>
+          <p class="delta-note" id="m-pdv-delta">Compare com LLQ + CBWFQ para ver o ganho.</p>
+        </article>
+
+        <article class="metric-card card-cam">
+          <div class="card-top">
+            <h3>Câmeras IP (Streaming)</h3>
+            <span class="tag tag-cam">Banda Garantida</span>
+          </div>
+          <div class="metric-row">
+            <div><span class="m-label">RTT Médio</span><strong id="m-cam-rtt">-- ms</strong></div>
+            <div><span class="m-label">Jitter</span><strong id="m-cam-jitter">-- ms</strong></div>
+            <div><span class="m-label">Perda</span><strong id="m-cam-loss">--%</strong></div>
+          </div>
+          <p class="delta-note" id="m-cam-delta">Fluxo contínuo de vídeo monitorado.</p>
+        </article>
+
+        <article class="metric-card card-bulk">
+          <div class="card-top">
+            <h3>Backups / Bulk</h3>
+            <span class="tag tag-bulk">Best-Effort</span>
+          </div>
+          <div class="metric-row">
+            <div><span class="m-label">RTT Médio</span><strong id="m-bulk-rtt">-- ms</strong></div>
+            <div><span class="m-label">Jitter</span><strong id="m-bulk-jitter">-- ms</strong></div>
+            <div><span class="m-label">Perda</span><strong id="m-bulk-loss">--%</strong></div>
+          </div>
+          <p class="delta-note" id="m-bulk-delta">Absorve o descarte sob congestionamento.</p>
+        </article>
+      </div>
+
+      <!-- Gráfico Sparkline de RTT -->
+      <div class="panel chart-panel">
+        <div class="panel-header">
+          <h2>Evolução do RTT por Classe (ms)</h2>
+          <span class="meta-hint" id="comparison-banner">Comparativo instantâneo FIFO vs. LLQ+CBWFQ</span>
+        </div>
+        <canvas
+          id="sparkline-canvas"
+          width="860"
+          height="190"
+          role="img"
+          aria-label="Gráfico de linha comparando o RTT em milissegundos ao longo do tempo para PDV, Câmeras IP e Backups"
+        ></canvas>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>
+        PacketLens — Projeto Open-Source (Apache-2.0) © 2026 Ana Beatriz Moreira Peixoto • IFBA Campus Santo Antônio de Jesus.
+      </p>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

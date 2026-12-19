@@ -1,0 +1,15 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+*.log
+.DS_Store
+Thumbs.db
+tmp/
+*.tmp.html
+
+# Personal academic documents (kept local only)
+docs/tcc/
+docs/apresentacao/
+
